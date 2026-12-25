@@ -2,6 +2,9 @@ import os
 import shutil
 import argparse
 import sys
+from collections import Counter
+from datetime import datetime
+from tempfile import NamedTemporaryFile
 
 # Force UTF-8 encoding on standard streams to prevent Windows console emoji encoding errors
 if hasattr(sys.stdout, 'reconfigure'):
@@ -77,11 +80,28 @@ def iter_source_files(source_folder, dest_folder, recursive):
             yield os.path.join(root, filename), filename
 
 
+def save_report(source_folder, dest_folder, mode, counts, skipped):
+    """Write a separate summary for each run without replacing earlier reports."""
+    now = datetime.now().astimezone()
+    action = "Moved" if mode == "move" else "Copied"
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=dest_folder, delete=False,
+        prefix=f"summary-{now:%Y%m%d-%H%M%S}-", suffix=".txt",
+    ) as report:
+        report.write(f"Run: {now:%Y-%m-%d %H:%M:%S %z}\n")
+        report.write(f"Source: {os.path.abspath(source_folder)}\n")
+        report.write(f"Destination: {os.path.abspath(dest_folder)}\n")
+        report.write(f"{action}: {sum(counts.values())}\n")
+        report.write(f"Skipped: {skipped}\n\n")
+        report.write(f"{action} by category\n")
+        for category, count in sorted(counts.items()):
+            report.write(f"{category}: {count}\n")
+    return report.name
+
+
 def organize_files(source_folder, dest_folder, mode="copy", recursive=False, log_callback=print):
-    copied  = 0
-    moved   = 0
     skipped = 0
-    unknown = 0
+    counts = Counter()
 
     scope = "recursively" if recursive else "top-level only"
     log_callback(f"📂 Scanning ({scope}): {source_folder}\n")
@@ -98,12 +118,14 @@ def organize_files(source_folder, dest_folder, mode="copy", recursive=False, log
 
         # Determine destination subfolder
         if ext in PHOTO_TYPES:
-            dest_subfolder = os.path.join(dest_folder, "PHOTOS", ext.upper())
+            category = "PHOTOS"
+            dest_subfolder = os.path.join(dest_folder, category, ext.upper())
         elif ext in OTHER_TYPES:
-            dest_subfolder = os.path.join(dest_folder, OTHER_TYPES[ext])
+            category = OTHER_TYPES[ext]
+            dest_subfolder = os.path.join(dest_folder, category)
         else:
-            dest_subfolder = os.path.join(dest_folder, "OTHERS")
-            unknown += 1
+            category = "OTHERS"
+            dest_subfolder = os.path.join(dest_folder, category)
 
         # Create destination folder if it doesn't exist
         try:
@@ -125,22 +147,28 @@ def organize_files(source_folder, dest_folder, mode="copy", recursive=False, log
             if mode == "move":
                 shutil.move(source_path, dest_path)
                 log_callback(f"🚚 Moved: {filename}  →  {dest_subfolder}")
-                moved += 1
             else:
                 shutil.copy2(source_path, dest_path)
                 log_callback(f"✅ Copied: {filename}  →  {dest_subfolder}")
-                copied += 1
+            counts[category] += 1
         except Exception as e:
             log_callback(f"❌ Error processing {filename}: {e}")
 
     log_callback(f"\n─────────────────────────────")
     if mode == "move":
-        log_callback(f"🚚 Moved:   {moved} file(s)")
+        log_callback(f"🚚 Moved:   {sum(counts.values())} file(s)")
     else:
-        log_callback(f"✅ Copied:  {copied} file(s)")
+        log_callback(f"✅ Copied:  {sum(counts.values())} file(s)")
     log_callback(f"⏭️  Skipped: {skipped} file(s)")
-    log_callback(f"📦 Unknown: {unknown} file(s) → OTHERS/")
+    log_callback(f"📦 Unknown: {counts['OTHERS']} file(s) → OTHERS/")
     log_callback(f"─────────────────────────────\n")
+
+    try:
+        report_path = save_report(source_folder, dest_folder, mode, counts, skipped)
+    except (OSError, UnicodeError) as e:
+        log_callback(f"❌ Could not save report: {e}")
+    else:
+        log_callback(f"Report saved: {report_path}")
 
 
 def get_source_folder():

@@ -33,6 +33,7 @@ The idea is simple: point the script at a messy folder, and it automatically sor
 - ❓ Unknown file types → `OTHERS/`
 - ⏭️ Skips files that already exist at the destination (no duplicates)
 - 📝 Displays a live, real-time log of the operation
+- Saves a separate `summary-*.txt` in the destination after each run. It includes the time, both folder paths, successful copies or moves by category, and the count of existing files skipped. Check the paths before sharing a report.
 
 ---
 
